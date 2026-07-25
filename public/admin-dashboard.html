@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Admin Dashboard - Madhrasi Kitchen</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"/>
+  <style>
+    body {
+      background: #f8f9fa;
+      padding: 20px;
+    }
+    .order-card {
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+      padding: 15px;
+      margin-bottom: 15px;
+      background: #fff;
+    }
+    .tab-content {
+      margin-top: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+      <h2>📦 Admin Dashboard</h2>
+      <button id="logoutBtn" class="btn btn-danger">Logout</button>
+    </div>
+
+    <!-- Tabs -->
+    <ul class="nav nav-tabs" id="dashboardTabs">
+      <li class="nav-item">
+        <a class="nav-link active" data-bs-toggle="tab" href="#ordersTab">🛒 Orders</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link" data-bs-toggle="tab" href="#bookingsTab">📅 Bookings</a>
+      </li>
+    </ul>
+
+    <!-- Tab Content -->
+    <div class="tab-content">
+      <!-- Orders -->
+      <div class="tab-pane fade show active" id="ordersTab">
+        <div id="ordersContainer">
+          <p>Loading orders...</p>
+        </div>
+      </div>
+
+      <!-- Bookings -->
+      <div class="tab-pane fade" id="bookingsTab">
+        <div class="card p-3 mt-3">
+          <table class="table table-striped">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Phone</th>
+                <th>Email</th>
+                <th>Persons</th>
+                <th>Date</th>
+                <th>Booked At</th>
+              </tr>
+            </thead>
+            <tbody id="bookingTableBody">
+              <tr><td colspan="6" class="text-center">Loading bookings...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Check admin login
+    const token = localStorage.getItem("adminToken");
+    if (!token) {
+      alert("Please login as admin first!");
+      window.location.href = "admin-login.html";
+    }
+
+    // Fetch Orders
+    async function fetchOrders() {
+      try {
+        const res = await fetch("/api/orders");
+        const data = await res.json();
+        if (!res.ok) {
+          document.getElementById("ordersContainer").innerHTML = "<p>❌ Failed to load orders</p>";
+          return;
+        }
+        renderOrders(data);
+      } catch (err) {
+        document.getElementById("ordersContainer").innerHTML = "<p>Error loading orders</p>";
+      }
+    }
+
+    // Render Orders
+   function renderOrders(orders) {
+  if (orders.length === 0) {
+    document.getElementById("ordersContainer").innerHTML = "<p>No orders yet.</p>";
+    return;
+  }
+
+  document.getElementById("ordersContainer").innerHTML = orders.map(order => {
+    // disable buttons if already delivered
+    const isDelivered = order.status === "Delivered";
+
+    return `
+      <div class="order-card">
+        <h5>Order ID: ${order._id}</h5>
+        <p><strong>Customer:</strong> ${order.customerName} <br> 
+           <strong>Email:</strong> ${order.customerEmail || "N/A"}</p>
+        <p><strong>Address:</strong> ${order.address}</p>
+        <p><strong>Total:</strong> ₹${order.totalPrice}</p>
+        <p><strong>Status:</strong> <span class="badge bg-info">${order.status}</span></p>
+        <ul>
+          ${order.items.map(i => `<li>${i.menuItem} x ${i.quantity}</li>`).join("")}
+        </ul>
+
+        <!-- Accept button disabled if Delivered -->
+        <button class="btn btn-sm btn-success" 
+          onclick="updateStatus('${order._id}', 'Accepted')" 
+          ${isDelivered ? "disabled" : ""}>
+          Accept
+        </button>
+
+        <!-- Delivered button disabled if already Delivered -->
+        <button class="btn btn-sm btn-warning" 
+          onclick="updateStatus('${order._id}', 'Delivered')" 
+          ${isDelivered ? "disabled" : ""}>
+          Mark Delivered
+        </button>
+      </div>
+    `;
+  }).join("");
+}
+    // ✅ Update Order Status
+    async function updateStatus(orderId, newStatus) {
+      try {
+        const res = await fetch(`/api/orders/${orderId}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + token
+          },
+          body: JSON.stringify({ status: newStatus })
+        });
+
+        const data = await res.json();
+        if (res.ok) {
+          alert(`✅ Order updated to ${newStatus}`);
+          fetchOrders(); // reload after update
+        } else {
+          alert("❌ Failed: " + data.message);
+        }
+      } catch (err) {
+        alert("❌ Error: " + err.message);
+      }
+    }
+
+    // Fetch Bookings
+    async function fetchBookings() {
+      try {
+        const res = await fetch("/api/bookings");
+        const text = await res.text();
+        console.log("Bookings raw response:", text);
+
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (e) {
+          document.getElementById("bookingTableBody").innerHTML =
+            `<tr><td colspan="6" class="text-danger">❌ Server did not return JSON</td></tr>`;
+          return;
+        }
+        const tbody = document.getElementById("bookingTableBody");
+        if (!res.ok) {
+          tbody.innerHTML = `<tr><td colspan="6" class="text-danger">❌ Failed to load bookings</td></tr>`;
+          return;
+        }
+        if (data.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="6" class="text-center">No bookings yet.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = data.map(b => `
+          <tr>
+            <td>${b.name}</td>
+            <td>${b.phone}</td>
+            <td>${b.email}</td>
+            <td>${b.persons}</td>
+            <td>${b.date}</td>
+            <td>${new Date(b.createdAt).toLocaleString()}</td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        document.getElementById("bookingTableBody").innerHTML =
+          `<tr><td colspan="6" class="text-danger">Error: ${err.message}</td></tr>`;
+      }
+    }
+
+    // Logout
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+      localStorage.removeItem("adminToken");
+      window.location.href = "index.html";
+    });
+
+    // Load both
+    fetchOrders();
+    fetchBookings();
+  </script>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
